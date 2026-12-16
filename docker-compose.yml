@@ -2,6 +2,8 @@
 # Settings come from .env (see .env.example). Defaults: only this PC can connect.
 #   SAGA_BIND         address the ports listen on (127.0.0.1 = this PC only, 0.0.0.0 = all networks)
 #   SAGA_PUBLIC_HOST  map server address handed to game clients; must be reachable by every player
+#   SAGA_INVITE_CODE  code needed to sign up on the account website (empty = anyone who can reach it)
+#   SAGA_WEB_PORT     port of the account website (default 8080)
 # Expects the SagaECO source checked out at ./SagaECO (see README.md).
 name: sagaeco
 services:
@@ -45,6 +47,7 @@ services:
         ipv4_address: 172.28.0.11   # fixed so tools/smoketest can reach it
     volumes:
       - ./config/SagaMap.xml:/app/Config/SagaMap.template.xml:ro
+      - ./logs/map:/app/Log
     environment:
       SAGA_PUBLIC_HOST: ${SAGA_PUBLIC_HOST:-127.0.0.1}
     # Writes SAGA_PUBLIC_HOST into <Host> (the address the login server gives clients), then starts.
@@ -52,9 +55,22 @@ services:
       - sh
       - -c
       - sed "s#<Host>[^<]*</Host>#<Host>$$SAGA_PUBLIC_HOST</Host>#" Config/SagaMap.template.xml > Config/SagaMap.xml && exec mono --debug SagaMap.exe
-      - ./logs/map:/app/Log
     stdin_open: true
     tty: true
+    restart: unless-stopped
+
+  sagaeco-web:
+    build: { context: ./web }
+    image: sagaeco-web:local
+    depends_on: { sagaeco-db: { condition: service_healthy } }
+    ports: ["${SAGA_BIND:-127.0.0.1}:${SAGA_WEB_PORT:-8080}:8080"]
+    environment:
+      DB_HOST: sagaeco-db
+      DB_USER: saga
+      DB_PASS: saga_local_pw
+      DB_NAME: sagaeco
+      SAGA_INVITE_CODE: ${SAGA_INVITE_CODE:-}
+      SAGA_PUBLIC_HOST: ${SAGA_PUBLIC_HOST:-127.0.0.1}
     restart: unless-stopped
 
 volumes:

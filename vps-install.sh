@@ -12,10 +12,12 @@
 #   5. makes the game ports listen ONLY on the Tailscale address, so only people in
 #      your Tailscale network can reach them (the public internet can't)
 #   6. gives the GM account `test` a random password and prints it
-#   7. starts the server automatically after a reboot
+#   7. starts the sign-up website on port 8080 (needs an invite code you give friends)
+#   8. starts the server automatically after a reboot
 #
 # Options (environment variables):
 #   GM_PASSWORD=...     use this GM password instead of a random one
+#   INVITE_CODE=...     invite code for the sign-up website (default: random, kept on re-runs)
 #   TS_AUTHKEY=tskey-.. join Tailscale with an auth key instead of the login link
 #   SAGA_HOST_IP=1.2.3.4  skip Tailscale and serve on this IP instead (e.g. the VPS's
 #                         public IP: then ANYONE on the internet can reach the server)
@@ -74,7 +76,12 @@ else
   git clone -q -b "$BRANCH" "$REPO" "$SAGA_DIR"
 fi
 cd "$SAGA_DIR"
-printf 'SAGA_BIND=%s\nSAGA_PUBLIC_HOST=%s\n' "$IP" "$IP" > .env
+# keep the invite code across re-runs
+if [ -z "$INVITE_CODE" ] && [ -f .env ]; then
+  INVITE_CODE=$(sed -n 's/^SAGA_INVITE_CODE=//p' .env)
+fi
+[ -n "$INVITE_CODE" ] || INVITE_CODE=$(tr -dc 'a-z0-9' < /dev/urandom | head -c 8 || true)
+printf 'SAGA_BIND=%s\nSAGA_PUBLIC_HOST=%s\nSAGA_INVITE_CODE=%s\n' "$IP" "$IP" "$INVITE_CODE" > .env
 
 say "Building and starting the server (first time: 5-15 minutes)"
 sh ./setup.sh
@@ -114,8 +121,9 @@ cat <<DONE
 ==================================================================
  SagaECO is running.
    Server address for the game client: $IP  port 12200
+   Sign-up website for friends:  http://$IP:8080   invite code: $INVITE_CODE
    GM account:  test / $GM_PASSWORD   (write this down)
- Add a friend:  cd $SAGA_DIR && ./add-account.sh <name> <password>
+ Add a friend by hand:  cd $SAGA_DIR && ./add-account.sh <name> <password>
  Logs:          cd $SAGA_DIR && docker compose logs -f sagaeco-map
  Update kit:    re-run this installer
 ==================================================================
