@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Account website: sign up and change password. Python + PyMySQL, nothing else.
 FROM python:3.12-alpine
 # extra CA only for building behind a TLS-inspecting proxy; harmless otherwise
