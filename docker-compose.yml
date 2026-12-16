@@ -1,0 +1,54 @@
+# Private local SagaECO: MySQL + login server (12200) + map server (12201).
+# Expects the SagaECO source checked out at ./SagaECO (see README.md).
+name: sagaeco
+services:
+  sagaeco-db:
+    image: mysql:5.7
+    environment:
+      MYSQL_ROOT_PASSWORD: saga_root_pw
+      MYSQL_DATABASE: sagaeco
+      MYSQL_USER: saga
+      MYSQL_PASSWORD: saga_local_pw
+    volumes:
+      - ./sql:/docker-entrypoint-initdb.d:ro   # runs only on first start
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-usaga", "-psaga_local_pw"]
+      interval: 5s
+      retries: 30
+
+  sagaeco-login:
+    build: { context: ./SagaECO, dockerfile: ../docker/Dockerfile, target: login }
+    image: sagaeco-login:local
+    depends_on: { sagaeco-db: { condition: service_healthy } }
+    ports: ["127.0.0.1:12200:12200"]
+    networks:
+      default:
+        ipv4_address: 172.28.0.10   # SagaMap's loginHost must be a literal IP
+    volumes:
+      - ./config/SagaLogin.xml:/app/Config/SagaLogin.xml:ro
+      - ./logs/login:/app/Log
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+
+  sagaeco-map:
+    build: { context: ./SagaECO, dockerfile: ../docker/Dockerfile, target: map }
+    image: sagaeco-map:local
+    depends_on: [sagaeco-login]
+    ports: ["127.0.0.1:12201:12201"]
+    volumes:
+      - ./config/SagaMap.xml:/app/Config/SagaMap.xml:ro
+      - ./logs/map:/app/Log
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+
+volumes:
+  db-data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
