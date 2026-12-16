@@ -117,6 +117,40 @@ docker compose exec sagaeco-db mysql -usaga -psaga_local_pw sagaeco -e "UPDATE l
 The host PC (and Docker Desktop) must stay on while people play. The server uses about
 1 GB of RAM. To go back to local-only, delete `.env` and run `docker compose up -d`.
 
+## Running it on a rented server (VPS)
+
+A VPS runs 24/7, so your own PC can be off. Friends anywhere connect through Tailscale.
+
+1. **Make a free Tailscale account** at tailscale.com and install Tailscale on your PC.
+2. **Rent a VPS:** Ubuntu 24.04, x86-64 (not ARM), **Singapore** region (low lag from Thailand),
+   **2 GB RAM or more** (4 GB is more comfortable), 25 GB disk. DigitalOcean, Vultr, Linode
+   and Hetzner all offer this. The provider gives you its public IP and a root password or SSH key.
+3. **Log in to it** from PowerShell on your PC: `ssh root@<VPS public IP>`
+4. **Run the installer** (one line):
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/chinnachart/eco/claude/adoring-ride-sqgy7f/vps-install.sh | sh
+   ```
+   It prints a Tailscale login link: open it and sign in with **your** Tailscale account.
+   The first build takes 5–15 minutes. At the end it prints the server address (`100.x.y.z`)
+   and a random password for the GM account `test`. **Write the password down.**
+   Want a password you choose? Put `GM_PASSWORD=yourpassword ` before `sh` at the end of the line.
+5. **Invite your friends:** in the Tailscale admin console, invite each friend (free plan: you + 5),
+   or share just the VPS machine with them. Each friend installs Tailscale and signs in.
+6. **Make their accounts** (on the VPS):
+   ```sh
+   cd /opt/sagaeco
+   ./add-account.sh somchai pass123
+   ```
+7. **Everyone points the game client at `100.x.y.z`, port 12200.**
+
+The game ports listen only on the Tailscale address, so people outside your Tailscale
+network can't reach them. The server restarts by itself after the VPS reboots. To update the
+kit later, run the installer line again; it keeps the database.
+
+Useful commands on the VPS (in `/opt/sagaeco`):
+`docker compose logs -f sagaeco-map` (live log), `docker compose restart` (restart),
+`./add-account.sh <name> <password> 255` (make a GM).
+
 ## GM commands (account `test`, level 255)
 
 Type them in normal chat. Commands starting with `!` need GM level; `/` commands are for everyone.
@@ -133,7 +167,8 @@ Levels come from `SagaECO/Configuration/Config/GMCommand.csv`. `!commandlist` li
 
 ## Adding accounts
 
-Nothing creates accounts automatically. Insert them yourself (`gmlevel` 0 = normal player):
+Nothing creates accounts automatically. On Linux/VPS: `./add-account.sh <name> <password> [gmlevel]`.
+On Windows, insert them yourself (`gmlevel` 0 = normal player):
 ```sh
 docker compose exec sagaeco-db mysql -usaga -psaga_local_pw sagaeco -e \
   "INSERT INTO login (username,password,deletepass,gmlevel) VALUES ('alice','secret','secret',0);"
@@ -148,6 +183,8 @@ The delete password is what the client asks for when you delete a character.
 |---|---|
 | `setup.ps1`, `setup.sh` | One-shot setup (see Quick start). |
 | `docker-compose.yml` | MySQL + login + map. Ports are bound to 127.0.0.1 unless `.env` says otherwise. Login/map have fixed IPs 172.28.0.10/.11. |
+| `vps-install.sh` | One-command install on a Linux VPS (Docker, Tailscale, start on boot). |
+| `add-account.sh` | Create an account or change its password / GM level. |
 | `.env.example` | Settings for letting friends connect (copy to `.env`). |
 | `docker/Dockerfile` | Builds SagaLogin/SagaMap from source with Mono. Adds the NuGet restore that upstream lacks. |
 | `config/SagaLogin.xml`, `config/SagaMap.xml` | Upstream templates with the placeholders filled in. |
