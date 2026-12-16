@@ -23,6 +23,7 @@ services:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-usaga", "-psaga_local_pw"]
       interval: 5s
       retries: 30
+    restart: unless-stopped
 
   sagaeco-login:
     build: { context: ./SagaECO, dockerfile: ../docker/Dockerfile, target: login }
