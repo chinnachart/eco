@@ -21,6 +21,7 @@ DB = dict(host=os.environ.get("DB_HOST", "sagaeco-db"), user=os.environ.get("DB_
 INVITE = os.environ.get("SAGA_INVITE_CODE", "")
 GAME_HOST = os.environ.get("SAGA_PUBLIC_HOST", "127.0.0.1")
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+TRUST_PROXY = os.environ.get("SAGA_TRUST_PROXY") == "1"   # behind the HTTPS proxy
 MAX_TRIES, WINDOW = 10, 600          # per client IP: 10 form posts per 10 minutes
 _tries, _lock = {}, threading.Lock()
 
@@ -158,7 +159,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(page(err("Too large")), 413)
         form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
         f = lambda k: form.get(k, [""])[0]
-        if rate_limited(self.client_address[0]):
+        ip = self.client_address[0]
+        if TRUST_PROXY and self.headers.get("X-Forwarded-For"):
+            ip = self.headers["X-Forwarded-For"].split(",")[-1].strip()
+        if rate_limited(ip):
             return self.send(page(err("ลองบ่อยเกินไป รอสักครู่ / Too many tries, wait a few minutes.")), 429)
         try:
             msg = actions[self.path](f)

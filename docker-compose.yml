@@ -4,6 +4,8 @@
 #   SAGA_PUBLIC_HOST  map server address handed to game clients; must be reachable by every player
 #   SAGA_INVITE_CODE  code needed to sign up on the account website (empty = anyone who can reach it)
 #   SAGA_WEB_PORT     port of the account website (default 8080)
+#   SAGA_WEB_BIND     address the website listens on (default: SAGA_BIND)
+#   COMPOSE_PROFILES=public + SAGA_WEB_DOMAIN + SAGA_TRUST_PROXY=1: HTTPS proxy for the website
 # Expects the SagaECO source checked out at ./SagaECO (see README.md).
 name: sagaeco
 services:
@@ -63,7 +65,7 @@ services:
     build: { context: ./web }
     image: sagaeco-web:local
     depends_on: { sagaeco-db: { condition: service_healthy } }
-    ports: ["${SAGA_BIND:-127.0.0.1}:${SAGA_WEB_PORT:-8080}:8080"]
+    ports: ["${SAGA_WEB_BIND:-${SAGA_BIND:-127.0.0.1}}:${SAGA_WEB_PORT:-8080}:8080"]
     environment:
       DB_HOST: sagaeco-db
       DB_USER: saga
@@ -71,10 +73,23 @@ services:
       DB_NAME: sagaeco
       SAGA_INVITE_CODE: ${SAGA_INVITE_CODE:-}
       SAGA_PUBLIC_HOST: ${SAGA_PUBLIC_HOST:-127.0.0.1}
+      SAGA_TRUST_PROXY: ${SAGA_TRUST_PROXY:-}
+    restart: unless-stopped
+
+  # Public mode only (COMPOSE_PROFILES=public): HTTPS in front of the website,
+  # with a free Let's Encrypt certificate for SAGA_WEB_DOMAIN.
+  sagaeco-https:
+    image: caddy:2-alpine
+    profiles: [public]
+    depends_on: [sagaeco-web]
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from "${SAGA_WEB_DOMAIN:-localhost}" --to sagaeco-web:8080
+    volumes: [caddy-data:/data]
     restart: unless-stopped
 
 volumes:
   db-data:
+  caddy-data:
 
 networks:
   default:
