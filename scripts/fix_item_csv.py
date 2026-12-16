@@ -9,9 +9,9 @@ refuses to run on an unexpected file). Item data values are never invented,
 except for one item type taken from identical neighbouring rows (see below).
 
 Not touched on purpose (well-formed rows the server code can't represent):
-  * ~270 rows whose item type (EFFECT, ANOTHER_PIECE, SETPARTS_*, FF_*, ...) is
-    missing from SagaDB/Item/ItemType.cs;
-  * 12 rows whose hand-motion value (256-266) doesn't fit the single byte the
+  * 273 rows whose item type (EFFECT, ANOTHER_PIECE, SETPARTS_*, FF_*, ...) is
+    missing from SagaDB/Item/ItemType.cs (scripts/patch_sagaeco.py adds them);
+  * 9 rows whose hand-motion value (256-266) doesn't fit the single byte the
     Saga10 protocol sends.
 """
 import sys
@@ -42,7 +42,15 @@ FUSED = ["29002600", "29002800", "29002801", "50023380", "29000800", "29008100",
 MISSING_TYPE = {"81302300": "PARTS_BACK"}
 # 3) Name split by a stray comma ("...Taki,ｩ") -> shifted one place right.
 SPLIT_NAME = ["21020006"]
-# 4) Name is the spreadsheet error "#NAME?"; the loader treats '#' as the start
+# 4) A kana reading of the name was inserted as an extra column after the name,
+#    shifting the row right; the type column after it is empty (type lost
+#    upstream), so these load as type NONE.
+EXTRA_READING = ["68500186", "68500187", "68500188", "68500189", "68500190",
+                 "68500191", "68500202", "68500203", "68500204", "68500205"]
+# 5) Leftover second half of a commented-out row whose text contained a line
+#    break (the line before it starts with '#'); comment it out too.
+FRAGMENT_PREFIX = "? by DEM????,0,0,0,"
+# 6) Name is the spreadsheet error "#NAME?"; the loader treats '#' as the start
 #    of a comment and drops the rest of the row. The real name is lost upstream.
 BAD_NAME = "#NAME?"
 PLACEHOLDER_NAME = "(unnamed)"
@@ -64,18 +72,25 @@ def fix(path):
     text = raw.decode("utf-8-sig")
     nl = "\r\n" if "\r\n" in text else "\n"
     lines = text.split(nl)
-    todo = {*FUSED, *MISSING_TYPE, *SPLIT_NAME}
+    todo = {*FUSED, *MISSING_TYPE, *SPLIT_NAME, *EXTRA_READING}
     done, changes = set(), []
 
     for i, line in enumerate(lines):
+        if line.startswith(FRAGMENT_PREFIX) and i > 0 and lines[i - 1].startswith("#"):
+            lines[i] = "#" + line
+            changes.append((i + 1, "-", ["(fragment)"], ["commented out"]))
+            continue
         p = line.split(",")
         if line.startswith("#") or len(p) < 5:
             continue
         iid, before = p[0], line
         if iid in todo and iid not in done:
-            already = p[4] == "" if iid in SPLIT_NAME else p[4] in ITEMTYPE
+            already = (p[4] == "" and p[10] == "-1") if iid in SPLIT_NAME + EXTRA_READING else p[4] in ITEMTYPE
             if already and len(p) == COLS:
                 done.add(iid)  # fixed by an earlier run
+            elif iid in EXTRA_READING:
+                assert len(p) == COLS and p[5] == "" and p[11] == "-1", (iid, p[:12])
+                p = p[:4] + p[5:] + [""]
             elif iid in SPLIT_NAME:
                 assert len(p) == COLS and p[4] not in ITEMTYPE, (iid, p[:6])
                 p = p[:3] + [p[3] + p[4]] + p[5:] + [""]

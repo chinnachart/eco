@@ -13,7 +13,15 @@ re-run, and it refuses to touch a file whose code differs from what it expects.
    MD5 of the stored value. With the plain password stored in `login.password`,
    both kinds of client can log in. Accounts stored as MD5 hex keep working.
 2. Delete password (SagaLogin/.../LoginClient.cs): same idea, plain or MD5.
-3. Character creation (LoginClient.cs) normally *bans the account* when the
+3. Item types (SagaDB/Item/ItemType.cs): 20 types used by rows of
+   DB/item.csv (EFFECT, ANOTHER_PIECE, SETPARTS_*, FF_*, ...) are missing, so
+   those 273 items fail to load. They are appended at the end of the enum, so
+   no existing value changes (the code treats values 22-70 and 71-78 as
+   equipment ranges). The items then load and can be held, traded and given
+   with !item, but the server has no behaviour for these types: for example
+   SETPARTS_*/EXSWORD/EXGUN/UNION_* aren't in the equipment ranges, so they
+   can't be equipped.
+4. Character creation (LoginClient.cs) normally *bans the account* when the
    hair style or colour is outside a hard-coded list. GM accounts
    (gmlevel > 0) skip that check, so a client offering other colours can't lock
    out the GM test account. Normal accounts are unchanged.
@@ -46,6 +54,33 @@ PATCHES = [
      """            if (p.Race != PC_RACE.DEM && (!this.checkHairColor(p) || !this.checkHairStyle(p)))""",
      """            // [local patch] GM accounts skip the hair check, which bans the account on failure.
             if (this.account.GMLevel == (byte)0 && p.Race != PC_RACE.DEM && (!this.checkHairColor(p) || !this.checkHairStyle(p)))"""),
+    ("SagaDB/Item/ItemType.cs",
+     """        FG_SEED,
+    }""",
+     """        FG_SEED,
+
+        // [local patch] types used in DB/item.csv but missing upstream (appended: existing values unchanged)
+        ANOTHER_PIECE,
+        EFFECT,
+        EXEMOTION,
+        EXGUN,
+        EXSWORD,
+        FACECHANGE,
+        FF_ATTRACTION_UNIT,
+        FF_BODY,
+        FF_BOOTH,
+        FF_CASTLE,
+        FF_FLOOR,
+        FF_ROOM_FLOOR,
+        FF_ROOM_WALL,
+        PETFOOD_ELEMENT,
+        SETPARTS_BLOW,
+        SETPARTS_LONGRANGE,
+        SETPARTS_SLASH,
+        SETPARTS_STAB,
+        UNION_COSTUME,
+        UNION_WEAPON,
+    }"""),
 ]
 
 

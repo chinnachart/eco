@@ -101,8 +101,8 @@ The delete password is what the client asks for when you delete a character.
 | `config/SagaLogin.xml`, `config/SagaMap.xml` | Upstream templates with the placeholders filled in. |
 | `sql/01-schema.sql` | MySQL schema (upstream ships none), derived from the server's data-access code. |
 | `sql/02-test-account.sql` | The `test`/`test` GM account. It only runs when the database is first created. |
-| `scripts/fix_item_csv.py` | Repairs 20 malformed rows in upstream `DB/item.csv`. |
-| `scripts/patch_sagaeco.py` | Small login patches (below). |
+| `scripts/fix_item_csv.py` | Repairs 31 malformed rows in upstream `DB/item.csv`. |
+| `scripts/patch_sagaeco.py` | Login patches and the missing item types (below). |
 | `tools/smoketest/` | Client-like end-to-end test. |
 
 ### Source patches (`scripts/patch_sagaeco.py`)
@@ -110,22 +110,33 @@ The delete password is what the client asks for when you delete a character.
   stored password. Some clients use the password itself as X and others use its MD5. The patch accepts both,
   so `test`/`test` works either way. Both were tested with the test client.
 - **Delete password.** It's accepted as plain text or as MD5.
+- **Missing item types.** 20 item types used in `item.csv` aren't in
+  `ItemType.cs`: `EFFECT`, `ANOTHER_PIECE`, `FACECHANGE`, `EXEMOTION`, `EXSWORD`,
+  `EXGUN`, `SETPARTS_*`, `UNION_*`, `FF_*` and `PETFOOD_ELEMENT`. Without them,
+  273 items fail to load. They're added at the end of the list, so existing values
+  don't move. These items now load and can be held, traded, saved and given with
+  `!item`. The server has no special behaviour for these types, though. For example,
+  `SETPARTS_*`, `EXSWORD`, `EXGUN` and `UNION_*` items can't be equipped, because
+  the server only treats a fixed range of type values as equipment.
 - **Character creation.** Upstream *bans the account* if the hair style or colour isn't in a
   hard-coded list. GM accounts skip that check, so the GM account can't be
   locked out. Normal accounts behave as upstream.
 
 ### Data fixes (`scripts/fix_item_csv.py`)
-313 `item.csv` rows failed to load upstream. 20 were malformed, and the script repairs them:
-- 13 had the name and type fused into one column.
-- 1 had no type.
-- 1 had a name split by a comma.
-- 5 had `#NAME?` as their name. The loader reads `#` as a comment and drops the rest of the row.
+313 `item.csv` rows failed to load upstream. Now all but 9 load (33,465 items):
+- **273 rows** used the missing item types. The source patch above fixes them.
+- **31 malformed rows** are repaired:
+  - 13 had the name and type fused into one column.
+  - 1 had no type.
+  - 1 had a name split by a comma.
+  - 10 had an extra kana-reading column. Their original type is lost, so they load as `NONE`.
+  - 5 had `#NAME?` as their name. The loader reads `#` as a comment.
+  - 1 was a stray fragment of a commented-out row; it's now commented out too.
+- **9 rows are left as they are.** Their hand-motion value (256–266) doesn't fit in the
+  single byte the Saga10 protocol sends.
 
-The other 293 are well-formed rows the server code can't represent, so they're left as they are:
-- 281 use item types that aren't in `ItemType.cs`.
-- 12 have a hand-motion value over 255.
-
-The map server also logs 185 entries from `DB/ECOShop.xml` whose IDs start with `#`.
+The map server also logs 185 entries from `DB/ECOShop.xml` whose IDs start with `#`
+(apparently disabled shop entries).
 
 ## Troubleshooting
 - **Login says the account is blocked or banned:**
