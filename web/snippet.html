@@ -1,0 +1,24 @@
+<!-- SagaECO sign-up form: paste this block into any page of your website.
+     It sends the form to your game server (__SIGNUP_URL__), which creates the
+     account and shows the result in a new tab. -->
+<div class="saga-signup">
+  <style>
+    .saga-signup{max-width:420px;font-family:system-ui,'Segoe UI',Tahoma,sans-serif;background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px;color:#222}
+    .saga-signup h3{margin:0 0 8px}
+    .saga-signup label{display:block;margin:10px 0 4px;font-weight:600}
+    .saga-signup input{width:100%;box-sizing:border-box;padding:8px;font-size:1em;border:1px solid #bbb;border-radius:4px}
+    .saga-signup button{margin-top:14px;padding:10px 18px;font-size:1em;background:#2f6f4f;color:#fff;border:0;border-radius:4px;cursor:pointer}
+    .saga-signup p{color:#666;font-size:.9em}
+  </style>
+  <h3>สมัครบัญชีเกม SagaECO / Create a game account</h3>
+  <form method="post" action="__SIGNUP_URL__/register" target="_blank">
+    <label>ชื่อผู้ใช้ / Username<input name="username" required maxlength="32" pattern="[A-Za-z0-9_.\-]{3,32}" autocomplete="username"></label>
+    <label>รหัสผ่าน / Password<input name="password" type="password" required maxlength="32" pattern="[A-Za-z0-9_.\-]{3,32}" autocomplete="new-password"></label>
+    <label>ยืนยันรหัสผ่าน / Confirm password<input name="password2" type="password" required maxlength="32" autocomplete="new-password"></label>
+    <label>รหัสเชิญ / Invite code<input name="invite" required autocomplete="off"></label>
+    <p>ตัวอักษรภาษาอังกฤษ ตัวเลข และ _ . - ยาว 3–32 ตัว / Letters, digits, _ . - only, 3–32 characters.
+       อย่าใช้รหัสผ่านเดียวกับบัญชีอื่น / Don't reuse a password from another account.</p>
+    <button>สมัคร / Sign up</button>
+  </form>
+  <p>เปลี่ยนรหัสผ่าน / Change password: <a href="__SIGNUP_URL__/" target="_blank" rel="noopener">__SIGNUP_URL__</a></p>
+</div>

@@ -126,6 +126,9 @@ fi
 say "Building and starting the server (first time: 5-15 minutes)"
 sh ./setup.sh
 
+# Ready-to-paste sign-up form for another website, with this server's address filled in
+sed "s#__SIGNUP_URL__#$WEB_URL#g" web/snippet.html > signup-snippet.html
+
 # Replace the default test/test GM password on the first install (or when GM_PASSWORD is given);
 # later re-runs keep whatever password `test` has.
 cur=$(docker compose exec -T sagaeco-db mysql -N -usaga -psaga_local_pw sagaeco \
@@ -173,6 +176,8 @@ cat <<DONE
    Sign-up website:             $WEB_URL
    Invite code for sign-up:     $INVITE_CODE
    GM account:  $GM_LINE
+ Sign-up form for your own website: $SAGA_DIR/signup-snippet.html
+   (show it with: cat $SAGA_DIR/signup-snippet.html)
  Add an account by hand:  cd $SAGA_DIR && ./add-account.sh <name> <password>
  Logs:          cd $SAGA_DIR && docker compose logs -f sagaeco-map
  Update kit:    re-run this installer

@@ -152,6 +152,31 @@ Useful commands on the VPS (in `/opt/sagaeco`):
 `docker compose logs -f sagaeco-map` (live log), `docker compose restart` (restart),
 `./add-account.sh <name> <password> 255` (make a GM).
 
+### Public mode: anyone can sign up and play, no Tailscale
+
+Install with `PUBLIC=1`:
+```sh
+curl -fsSL https://raw.githubusercontent.com/chinnachart/eco/claude/adoring-ride-sqgy7f/vps-install.sh | PUBLIC=1 sh
+```
+- Game ports 12200/12201 are open to the internet. Players point the client at the VPS's
+  public IP, port 12200.
+- The sign-up website runs on HTTPS at `https://<ip-with-dashes>.sslip.io` (e.g.
+  `https://203-0-113-5.sslip.io`) with a free Let's Encrypt certificate. If you own a domain,
+  point a DNS A record (e.g. `play.example.com`) at the VPS and add `WEB_DOMAIN=play.example.com`
+  before `sh`.
+- Sign-up still needs the invite code. Share it only with people you want; anyone who has it can
+  make accounts. To change it: re-run the installer with `INVITE_CODE=newcode` before `sh`.
+- **Put the sign-up form on your own website:** the installer writes
+  `/opt/sagaeco/signup-snippet.html` with your server's address filled in. Paste that block into
+  any page (Vercel, Netlify, WordPress "Custom HTML" block, …). Submitting it creates the account
+  on the VPS and shows the result in a new tab.
+
+  ![Sign-up form on another website](docs/signup-snippet.png)
+- Re-running the installer keeps public mode; `PUBLIC=0` switches back to Tailscale-only.
+- **Risk:** the game server is old code that was never security-reviewed, and strangers and bots
+  can reach it. Keep backups (`docker compose exec sagaeco-db mysqldump -usaga -psaga_local_pw sagaeco > backup.sql`)
+  and keep the GM password private.
+
 ## GM commands (account `test`, level 255)
 
 Type them in normal chat. Commands starting with `!` need GM level; `/` commands are for everyone.
