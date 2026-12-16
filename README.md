@@ -75,7 +75,10 @@ The server runs on one PC (the host). Friends run only the game client and conne
 
 **1. Put everyone on a private network (recommended: Tailscale).**
 Install [Tailscale](https://tailscale.com) (free) on the host and on each friend's PC, sign in,
-and invite your friends to your tailnet (or share just the host machine with them). The host
+and invite your friends to your tailnet (or share just the host machine with them). This works
+wherever each person is, over the internet; nobody needs to be on your home network. The free
+Personal plan allows 6 users per tailnet (you + 5 friends); share the host machine instead to go
+beyond that. The host
 gets an address like `100.101.102.103`: on the host run `tailscale ip -4` to see it.
 ZeroTier or Radmin VPN work the same way. Without a VPN you'd have to forward TCP 12200 and
 12201 on your router to the host and give out your public IP. That exposes an old,
