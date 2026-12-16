@@ -21,7 +21,17 @@ re-run, and it refuses to touch a file whose code differs from what it expects.
    with !item, but the server has no behaviour for these types: for example
    SETPARTS_*/EXSWORD/EXGUN/UNION_* aren't in the equipment ranges, so they
    can't be equipped.
-4. Character creation (LoginClient.cs) normally *bans the account* when the
+4. Equippable new types (SagaDB/Item/ItemFactory.cs): when items load, the
+   new weapon/part types are treated as their existing counterparts, so every
+   check in the server (equip slots, equipment/parts ranges, attack type,
+   weapon-skill requirements, ammo) applies unchanged:
+     EXSWORD -> SWORD, EXGUN -> GUN (uses bullets like any gun),
+     SETPARTS_BLOW/SLASH/STAB/LONGRANGE -> PARTS_BLOW/SLASH/STAB/LONGRANGE
+   (DEM-only two-handed sets, equipped in the weapon hands like those parts).
+   The item type isn't sent to the client as a number, so only server rules
+   change. UNION_WEAPON/UNION_COSTUME are left alone: those 4 rows are
+   talismans with no stats, no image and no race allowed to use them.
+5. Character creation (LoginClient.cs) normally *bans the account* when the
    hair style or colour is outside a hard-coded list. GM accounts
    (gmlevel > 0) skip that check, so a client offering other colours can't lock
    out the GM test account. Normal accounts are unchanged.
@@ -81,6 +91,21 @@ PATCHES = [
         UNION_COSTUME,
         UNION_WEAPON,
     }"""),
+    ("SagaDB/Item/ItemFactory.cs",
+     """            item.itemType = (ItemType)Enum.Parse(typeof(ItemType), paras[4]);
+""",
+     """            item.itemType = (ItemType)Enum.Parse(typeof(ItemType), paras[4]);
+            // [local patch] treat newer weapon/part types as their existing counterparts.
+            switch (item.itemType)
+            {
+                case ItemType.EXSWORD: item.itemType = ItemType.SWORD; break;
+                case ItemType.EXGUN: item.itemType = ItemType.GUN; break;
+                case ItemType.SETPARTS_BLOW: item.itemType = ItemType.PARTS_BLOW; break;
+                case ItemType.SETPARTS_SLASH: item.itemType = ItemType.PARTS_SLASH; break;
+                case ItemType.SETPARTS_STAB: item.itemType = ItemType.PARTS_STAB; break;
+                case ItemType.SETPARTS_LONGRANGE: item.itemType = ItemType.PARTS_LONGRANGE; break;
+            }
+"""),
 ]
 
 

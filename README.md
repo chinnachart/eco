@@ -48,6 +48,9 @@ library. It does what the game client does:
 ```sh
 sh tools/smoketest/run.sh test test md5 "!level 50"    # client sends MD5 of the password
 sh tools/smoketest/run.sh test test plain "!go"        # client sends the password itself
+# give and equip items (comma-separated IDs); "dem" uses a DEM character in slot 1
+sh tools/smoketest/run.sh test test md5 "" "60088000,60087700,10025900" emil
+sh tools/smoketest/run.sh test test md5 "!level 110" "81800000,81800600" dem
 ```
 GM commands that run are recorded in the database `log` table:
 ```sh
@@ -115,9 +118,20 @@ The delete password is what the client asks for when you delete a character.
   `EXGUN`, `SETPARTS_*`, `UNION_*`, `FF_*` and `PETFOOD_ELEMENT`. Without them,
   273 items fail to load. They're added at the end of the list, so existing values
   don't move. These items now load and can be held, traded, saved and given with
-  `!item`. The server has no special behaviour for these types, though. For example,
-  `SETPARTS_*`, `EXSWORD`, `EXGUN` and `UNION_*` items can't be equipped, because
-  the server only treats a fixed range of type values as equipment.
+  `!item`.
+- **Equippable new types.** When items load, the newer weapon and part types are
+  treated as their existing counterparts. All the server's rules (slots, race/level/job
+  checks, attack type, weapon-skill requirements, ammo) then apply unchanged:
+  - `EXSWORD` → `SWORD` (Striker-unit swords, mermaid tails).
+  - `EXGUN` → `GUN`. Striker-unit guns need bullets, like any gun.
+  - `SETPARTS_BLOW/SLASH/STAB/LONGRANGE` → `PARTS_BLOW/SLASH/STAB/LONGRANGE`. These are
+    DEM-only sets held in the weapon hands, like the matching parts. They don't occupy
+    head, body, leg or back part slots.
+
+  `UNION_WEAPON` and `UNION_COSTUME` are not equippable. Those 4 items are talismans with no
+  stats or image, and no race is allowed to use them. `EFFECT`, `ANOTHER_PIECE`,
+  `FACECHANGE`, `EXEMOTION`, `FF_*` and `PETFOOD_ELEMENT` items load but have no
+  behaviour.
 - **Character creation.** Upstream *bans the account* if the hair style or colour isn't in a
   hard-coded list. GM accounts skip that check, so the GM account can't be
   locked out. Normal accounts behave as upstream.

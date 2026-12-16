@@ -4,7 +4,10 @@
 // Built against the server's own SagaLib.dll, so key exchange / AES / framing are
 // exactly what the servers use. Packet layouts come from SagaLogin/SagaMap sources.
 //
-// Usage: mono SmokeTest.exe [user] [password] [md5|plain] [gm-command]
+// Usage: mono SmokeTest.exe [user] [password] [md5|plain] [gm-commands] [equip-item-ids] [emil|dem]
+//   gm-commands    : one or more chat commands separated by ';'   (default "!level 50")
+//   equip-item-ids : item IDs separated by ',' ; each is given with !item, then equipped
+//   emil|dem       : race of the test character (emil uses slot 0, dem uses slot 1)
 //   md5   : client sends SHA1(front + md5hex(password) + back)   (default)
 //   plain : client sends SHA1(front + password + back)
 using System;
@@ -26,7 +29,7 @@ class Rec : Packet
 
 class Conn : Client
 {
-    public BlockingCollection<Packet> Inbox = new BlockingCollection<Packet>();
+    public volatile BlockingCollection<Packet> Inbox = new BlockingCollection<Packet>();
     readonly ManualResetEvent ready = new ManualResetEvent(false);
     public bool Closed;
     public override void OnConnect() { ready.Set(); }
@@ -110,6 +113,8 @@ static class Program
         string pass = args.Length > 1 ? args[1] : "test";
         string mode = args.Length > 2 ? args[2] : "md5";
         string gm = args.Length > 3 ? args[3] : "!level 50";
+        string[] equipIds = args.Length > 4 && args[4] != "" ? args[4].Split(',') : new string[0];
+        bool dem = args.Length > 5 && args[5] == "dem";
         string host = Environment.GetEnvironmentVariable("SAGA_HOST") ?? "127.0.0.1";
         Logger.CurrentLogger = new Logger("smoketest.log");
         // NetIO's receive path locks via Global.clientMananger, which the servers create at startup.
@@ -124,20 +129,20 @@ static class Program
             Step("login server accepted " + user + "/" + pass + " (password mode: " + mode + ")");
             ls.Expect(40); // SSMG_CHAR_DATA
 
-            const byte slot = 0;
+            byte slot = (byte)(dem ? 1 : 0);
             string name = "GMTest" + DateTime.Now.ToString("HHmmss");
-            // CSMG_CHAR_CREATE: slot, [len][name], race EMIL=0, gender MALE=0, hairstyle 0, haircolor 50, face 0
+            // CSMG_CHAR_CREATE: slot, [len][name], race (EMIL=0, DEM=3), gender MALE=0, hairstyle 0, haircolor 50, face 0
             var nameBytes = Encoding.UTF8.GetBytes(name);
-            ls.Send(160, Cat(new[] { slot, (byte)nameBytes.Length }, nameBytes, new byte[] { 0, 0, 0, 50, 0 }));
+            ls.Send(160, Cat(new[] { slot, (byte)nameBytes.Length }, nameBytes, new byte[] { (byte)(dem ? 3 : 0), 0, 0, 50, 0 }));
             int create = ls.Expect(161).GetInt(2);
             if (create != 0) name = null;
-            Step(name != null ? "created character " + name + " in slot 0"
-                              : "slot 0 already has a character, using it");
+            Step(name != null ? "created " + (dem ? "DEM" : "Emil") + " character " + name + " in slot " + slot
+                              : "slot " + slot + " already has a character, using it");
             ls.Expect(40);
 
             ls.Send(167, new[] { slot });
             uint mapId = ls.Expect(168).GetUInt(2);
-            Step("selected slot 0, character is on map " + mapId);
+            Step("selected slot " + slot + ", character is on map " + mapId);
             ls.Send(50, new byte[] { 0, 0, 0, slot });
             var to = ls.Expect(51);
             byte serverId = to.GetByte(2), ipLen = to.GetByte(3);
@@ -162,13 +167,59 @@ static class Program
             if (ms.Closed) { Console.WriteLine("[FAIL] map server closed the connection after entering"); return 5; }
             Step("entered the world (" + got + " packets received from map server)");
 
-            ms.Send(1000, Str(Encoding.UTF8, gm));               // CSMG_CHAT_PUBLIC
-            Thread.Sleep(3000);
-            Step("sent GM command: " + gm);
+            foreach (string cmd in gm.Split(';'))
+            {
+                if (cmd.Trim() == "") continue;
+                ms.Send(1000, Str(Encoding.UTF8, cmd.Trim()));   // CSMG_CHAT_PUBLIC
+                Thread.Sleep(1500);
+                Step("sent GM command: " + cmd.Trim());
+            }
+            int failures = 0;
+            foreach (string sid in equipIds)
+            {
+                uint want = uint.Parse(sid);
+                ms.Inbox = new BlockingCollection<Packet>();
+                ms.Send(1000, Str(Encoding.UTF8, "!item " + want));
+                uint invSlot = 0;
+                for (;;)                                      // SSMG_ITEM_ADD: slot at 3, item ID at 7
+                {
+                    var add = ms.Expect(2516, 8000);
+                    if (add.GetUInt(7) == want) { invSlot = add.GetUInt(3); break; }
+                }
+                var eq = new byte[4];                             // CSMG_ITEM_EQUIPT: inventory ID
+                eq[0] = (byte)(invSlot >> 24); eq[1] = (byte)(invSlot >> 16); eq[2] = (byte)(invSlot >> 8); eq[3] = (byte)invSlot;
+                ms.Send(2535, eq);
+                // SSMG_ITEM_EQUIP: success echoes the item's inventory id; errors have id 0xFFFFFFFF
+                // and a negative result. (Result 1 with no id is sent while swapping out the old item.)
+                Packet res = null; sbyte result = 0;
+                try
+                {
+                    for (;;)
+                    {
+                        res = ms.Expect(2536, 8000);
+                        result = (sbyte)res.GetByte(7);
+                        if (res.GetUInt(2) == invSlot || result < 0) break;
+                    }
+                }
+                catch (Exception) { res = null; }
+                if (res == null)
+                {
+                    Console.WriteLine("[FAIL] equip item " + want + ": no answer (server ignored the equip request)");
+                    failures++;
+                }
+                else if (result < 0)
+                {
+                    Console.WriteLine("[FAIL] equip item " + want + ": result " + result);
+                    failures++;
+                }
+                else
+                    Step("equipped item " + want + " (inventory id " + invSlot + ", equip slot " + res.GetByte(6) + ")");
+                Thread.Sleep(500);
+            }
             ms.Send(31, new byte[] { 0 });                       // CSMG_LOGOUT (result byte)
             Thread.Sleep(3000);
             Step("logged out");
-            return 0;
+            return failures == 0 ? 0 : 6;
         }
         catch (Exception ex)
         {
