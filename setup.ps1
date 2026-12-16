@@ -16,6 +16,7 @@ function Run-Py([string[]]$a) {
 }
 Run-Py @("scripts/fix_item_csv.py", "SagaECO/Configuration/DB/item.csv")
 Run-Py @("scripts/patch_sagaeco.py", "SagaECO")
+[IO.File]::WriteAllText("$PWD\SagaECO\.dockerignore", ".git`n.dockerignore`n")   # keep git history out of the build
 docker compose up -d --build
 if ($LASTEXITCODE -ne 0) { throw "docker compose failed" }
 Write-Host "Waiting for the map server to register with the login server (about 1-2 minutes)..."

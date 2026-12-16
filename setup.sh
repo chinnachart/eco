@@ -13,9 +13,14 @@ if command -v python3 >/dev/null 2>&1; then PY="python3"
 else PY="docker run --rm -v $PWD:/w -w /w python:3-alpine python3"; fi
 $PY scripts/fix_item_csv.py SagaECO/Configuration/DB/item.csv
 $PY scripts/patch_sagaeco.py SagaECO
+printf '.git\n.dockerignore\n' > SagaECO/.dockerignore   # keep git history out of the build
 docker compose up -d --build
 echo "Waiting for the map server to register with the login server (about 1-2 minutes)..."
 i=0; until docker compose logs sagaeco-login 2>&1 | grep -q 'requesting configuration'; do
   i=$((i+1)); [ $i -gt 60 ] && { echo "timed out; check: docker compose logs"; exit 1; }; sleep 5; done
-sh tools/smoketest/run.sh test test md5 '!level 1' || true
-echo "Server is up: login 127.0.0.1:12200, map 127.0.0.1:12201, GM account test/test"
+# test with a throwaway GM account, so this works whatever the `test` password is
+pw=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16 || true)
+sh ./add-account.sh smoketest "$pw" 255 >/dev/null
+sh tools/smoketest/run.sh smoketest "$pw" md5 '!level 1' || true
+sh ./add-account.sh smoketest "$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16 || true)" 0 >/dev/null
+echo "Server is up on ports 12200 (login) and 12201 (map). GM account: test (password test unless you changed it)"
