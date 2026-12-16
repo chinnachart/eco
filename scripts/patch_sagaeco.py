@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Small source patches that make a private SagaECO server easier to log in to.
+
+Usage: python3 scripts/patch_sagaeco.py SagaECO
+
+Each patch replaces one exact snippet of upstream code. The script is safe to
+re-run, and it refuses to touch a file whose code differs from what it expects.
+
+1. Password check (SagaDB/MySQLAccountDB.cs). The server checks
+   SHA1(front + X + back) against what the client sends, where X was the
+   stored password. Which X a given ECO client uses (the password itself, or
+   its MD5 hex) isn't documented in the repo, so login now also accepts the
+   MD5 of the stored value. With the plain password stored in `login.password`,
+   both kinds of client can log in. Accounts stored as MD5 hex keep working.
+2. Delete password (SagaLogin/.../LoginClient.cs): same idea, plain or MD5.
+3. Character creation (LoginClient.cs) normally *bans the account* when the
+   hair style or colour is outside a hard-coded list. GM accounts
+   (gmlevel > 0) skip that check, so a client offering other colours can't lock
+   out the GM test account. Normal accounts are unchanged.
+"""
+import pathlib
+import sys
+
+PATCHES = [
+    ("SagaDB/MySQLAccountDB.cs",
+     """            string s = string.Format("{0}{1}{2}", (object)frontword, (object)((string)dataRowCollection[0][nameof(password)]).ToLower(), (object)backword);
+            byte[] hash = shA1.ComputeHash(Encoding.ASCII.GetBytes(s));
+            return password == Conversions.bytes2HexString(hash).ToLower();""",
+     """            // [local patch] accept clients that hash the stored password itself or its MD5 hex.
+            string stored = (string)dataRowCollection[0][nameof(password)];
+            string md5 = Conversions.bytes2HexString(MD5.Create().ComputeHash(Encoding.ASCII.GetBytes(stored))).ToLower();
+            foreach (string secret in new string[] { stored.ToLower(), stored, md5 })
+            {
+                string s = string.Format("{0}{1}{2}", (object)frontword, (object)secret, (object)backword);
+                byte[] hash = shA1.ComputeHash(Encoding.ASCII.GetBytes(s));
+                if (password == Conversions.bytes2HexString(hash).ToLower())
+                    return true;
+            }
+            return false;"""),
+    ("SagaLogin/Network/Client/LoginClient.cs",
+     """            if (this.account.DeletePassword.ToLower() == p.DeletePassword.ToLower())""",
+     """            // [local patch] accept the delete password itself or its MD5 hex.
+            string deletePassMd5 = SagaLib.Conversions.bytes2HexString(System.Security.Cryptography.MD5.Create().ComputeHash(System.Text.Encoding.ASCII.GetBytes(this.account.DeletePassword))).ToLower();
+            if (this.account.DeletePassword.ToLower() == p.DeletePassword.ToLower() || deletePassMd5 == p.DeletePassword.ToLower())"""),
+    ("SagaLogin/Network/Client/LoginClient.cs",
+     """            if (p.Race != PC_RACE.DEM && (!this.checkHairColor(p) || !this.checkHairStyle(p)))""",
+     """            // [local patch] GM accounts skip the hair check, which bans the account on failure.
+            if (this.account.GMLevel == (byte)0 && p.Race != PC_RACE.DEM && (!this.checkHairColor(p) || !this.checkHairStyle(p)))"""),
+]
+
+
+def main(root):
+    root = pathlib.Path(root)
+    for rel, old, new in PATCHES:
+        path = root / rel
+        raw = path.read_bytes()
+        bom = raw.startswith(b"\xef\xbb\xbf")
+        text = raw.decode("utf-8-sig")
+        crlf = "\r\n" in text
+        if crlf:
+            old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
+        if new in text:
+            print(f"already applied: {rel}")
+            continue
+        if text.count(old) != 1:
+            sys.exit(f"refusing to patch {rel}: expected code not found exactly once")
+        text = text.replace(old, new)
+        path.write_bytes((b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8"))
+        print(f"patched: {rel}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "SagaECO")

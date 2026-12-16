@@ -1,64 +1,140 @@
-# SagaECO local setup kit
+# SagaECO private server kit
 
 Runs the [SagaECO](https://github.com/tarathep/SagaECO) Emil Chronicle Online
-server emulator privately on one machine: MySQL 5.7 + login server (12200) +
-map server (12201), all in Docker, built from source. Ports bind to 127.0.0.1 only.
+server emulator on your own PC: MySQL 5.7 + login server (port 12200) + map
+server (port 12201) in Docker, built from source, reachable only from this PC.
 
-Tested against upstream commit `ab51ddc` (2021-10-17).
+**GM account: `test` / `test`** (GM level 255, every GM command allowed).
 
-## What's here
+## Quick start
+
+You need **Docker Desktop** (running) and **Git**. Python 3 is optional; without it
+the scripts run in a small `python:3-alpine` container.
+
+Windows (PowerShell, in this folder):
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+Linux / macOS:
+```sh
+./setup.sh
+```
+The setup script:
+1. Clones SagaECO at the tested commit `ab51ddc` into `./SagaECO`.
+2. Repairs `item.csv` and applies the login patches (both described below).
+3. Builds and starts the containers. The first build takes a few minutes, and the
+   map server needs another 1–2 minutes to load.
+4. Runs a client-like end-to-end test. The last lines should all be `[ OK ]`.
+
+Every day after that:
+```sh
+docker compose up -d        # start
+docker compose down         # stop (keeps accounts/characters)
+docker compose logs -f sagaeco-login sagaeco-map
+docker compose down -v      # stop AND wipe the database
+```
+
+## Checking it works without a game client
+
+`tools/smoketest` is a small test client built on the server's own network
+library. It does what the game client does:
+
+1. Logs in.
+2. Creates a character if slot 0 is empty.
+3. Selects it and moves to the map server.
+4. Enters the world.
+5. Types a GM command.
+
+```sh
+sh tools/smoketest/run.sh test test md5 "!level 50"    # client sends MD5 of the password
+sh tools/smoketest/run.sh test test plain "!go"        # client sends the password itself
+```
+GM commands that run are recorded in the database `log` table:
+```sh
+docker compose exec sagaeco-db mysql -usaga -psaga_local_pw sagaeco -e "SELECT name,lv FROM \`char\`; SELECT detail FROM log;"
+```
+
+## Connecting a game client
+
+- The client isn't included. The server speaks the **`Saga10`** packet protocol
+  (`<Version>` in `config/SagaMap.xml`). It logs the client's version string but
+  doesn't check it. The repo doesn't name an exact client build or patch.
+- Point the client at **127.0.0.1:12200**. How you set the server address depends
+  on your client build.
+- The login server tells the client where the map server is, using `<Host>` in
+  `config/SagaMap.xml` (`127.0.0.1`). Leave it if the client runs on the same PC.
+  Otherwise set it to the server PC's LAN IP, and change the `127.0.0.1:` port
+  bindings in `docker-compose.yml`.
+- New characters start at map 30204000 (DEM: 30203003). Both are hosted.
+
+## GM commands (account `test`, level 255)
+
+Type them in normal chat. Commands starting with `!` need GM level; `/` commands are for everyone.
+
+| Command | Level |
+|---|---|
+| `!warp` `!heal` `!go` `!speed` `!hair*` `!event` `!info` `!ch` | 20 |
+| `!level` `!joblv` `!job` `!gold` `!statpoints` `!skillpoints` `!hide` | 60 |
+| `!revive` `!effect` `!skill` `!skillclear` | 100 |
+| `!item` `!shoppoint` `!gmob` `!who` `!who2` `!who3` `!mode` | 200 |
+| `!commandlist` `!announce` `!kick` `!recall` `!jump` `!mob` `!summon` `!spawn` `!reloadscript` `!raw` … | 255 |
+
+Levels come from `SagaECO/Configuration/Config/GMCommand.csv`. `!commandlist` lists them in game.
+
+## Adding accounts
+
+Nothing creates accounts automatically. Insert them yourself (`gmlevel` 0 = normal player):
+```sh
+docker compose exec sagaeco-db mysql -usaga -psaga_local_pw sagaeco -e \
+  "INSERT INTO login (username,password,deletepass,gmlevel) VALUES ('alice','secret','secret',0);"
+```
+Passwords are stored in plain text, which is fine for a private local server.
+The delete password is what the client asks for when you delete a character.
+
+## What's in this kit
+
 | Path | Purpose |
 |---|---|
-| `docker/Dockerfile` | Builds SagaLogin/SagaMap from source (Mono). Adds the `nuget restore` the upstream dockerfiles lack. |
-| `docker-compose.yml` | MySQL + login + map. |
-| `config/SagaLogin.xml`, `config/SagaMap.xml` | Upstream templates with the `DBHOST`/`PORT`/... placeholders filled in. |
-| `sql/01-schema.sql` | MySQL schema. Upstream has none; it was derived from the C# data-access code. |
-| `sql/02-test-account.sql` | Account `test` / `test`, GM level 255. |
-| `scripts/fix_item_csv.py` | Repairs the 20 malformed rows in upstream `DB/item.csv` (safe to re-run). |
+| `setup.ps1`, `setup.sh` | One-shot setup (see Quick start). |
+| `docker-compose.yml` | MySQL + login + map. Ports are bound to 127.0.0.1. Login/map have fixed IPs 172.28.0.10/.11. |
+| `docker/Dockerfile` | Builds SagaLogin/SagaMap from source with Mono. Adds the NuGet restore that upstream lacks. |
+| `config/SagaLogin.xml`, `config/SagaMap.xml` | Upstream templates with the placeholders filled in. |
+| `sql/01-schema.sql` | MySQL schema (upstream ships none), derived from the server's data-access code. |
+| `sql/02-test-account.sql` | The `test`/`test` GM account. It only runs when the database is first created. |
+| `scripts/fix_item_csv.py` | Repairs 20 malformed rows in upstream `DB/item.csv`. |
+| `scripts/patch_sagaeco.py` | Small login patches (below). |
+| `tools/smoketest/` | Client-like end-to-end test. |
 
-## Run (Windows/macOS/Linux with Docker Desktop or Docker Engine)
-```sh
-git clone https://github.com/tarathep/SagaECO.git SagaECO
-python3 scripts/fix_item_csv.py SagaECO/Configuration/DB/item.csv
-docker compose build
-docker compose up -d
-docker compose logs -f sagaeco-login sagaeco-map   # wait for "Accepting clients." in both
-```
-Map startup takes about a minute (it spawns about 17k mobs). The login server refuses
-logins until the map server has registered ("maps registered for MapServer").
+### Source patches (`scripts/patch_sagaeco.py`)
+- **Password check.** The server compares the client's `SHA1(front + X + back)` against the
+  stored password. Some clients use the password itself as X and others use its MD5. The patch accepts both,
+  so `test`/`test` works either way. Both were tested with the test client.
+- **Delete password.** It's accepted as plain text or as MD5.
+- **Character creation.** Upstream *bans the account* if the hair style or colour isn't in a
+  hard-coded list. GM accounts skip that check, so the GM account can't be
+  locked out. Normal accounts behave as upstream.
 
-Stop: `docker compose down`. Wipe the DB as well: `docker compose down -v`.
+### Data fixes (`scripts/fix_item_csv.py`)
+313 `item.csv` rows failed to load upstream. 20 were malformed, and the script repairs them:
+- 13 had the name and type fused into one column.
+- 1 had no type.
+- 1 had a name split by a comma.
+- 5 had `#NAME?` as their name. The loader reads `#` as a comment and drops the rest of the row.
 
-## Notes / gotchas found during setup
-- `loginHost` in SagaMap.xml must be a literal IP (it goes through `IPAddress.Parse`),
-  so compose pins the login container to `172.28.0.10`.
-- `<Host>` in SagaMap.xml (127.0.0.1) is the map address given to the game
-  client. Change it if the client runs on another machine.
-- No accounts are created automatically. Add rows to `login` by hand
-  (see `sql/02-test-account.sql`). The server checks
-  `SHA1(frontword + lower(login.password) + backword)` against what the client
-  sends. Storing `MD5(password)` follows the usual ECO-client convention, but
-  nothing in this repo confirms it: if `test`/`test` is rejected, try the plaintext password.
-- `DB/item.csv`: 313 rows failed to load upstream. `scripts/fix_item_csv.py` repairs
-  the 20 that are actually malformed:
-  - 13 have the name and type fused into one column (missing comma).
-  - 1 has no type column (set to `PARTS_BACK`, like its identical neighbours).
-  - 1 has a name split by a stray comma.
-  - 5 have the Excel error `#NAME?` as their name. The loader treats `#` as the start of a
-    comment, so it drops the rest of the row; these get the name `(unnamed)`.
-  
-  The other 293 are well-formed but can't be represented by this server code,
-  so they're left as-is and still logged:
-  - 281 use item types missing from `ItemType.cs` (EFFECT, ANOTHER_PIECE, SETPARTS_*, FF_*, ...).
-  - 12 have a hand-motion value of 256 or more, which doesn't fit the single byte the
-    Saga10 protocol sends.
-- `DB/ECOShop.xml`: the map server logs 185 entries whose IDs start with `#`
-  (apparently disabled shop entries). They're skipped. Not touched here.
-- Behind a TLS-intercepting proxy only: pass `--network host`, the proxy build args, and
-  `--secret id=extra_ca,src=<ca.pem>` to `docker build`. Not needed on a normal PC.
+The other 293 are well-formed rows the server code can't represent, so they're left as they are:
+- 281 use item types that aren't in `ItemType.cs`.
+- 12 have a hand-motion value over 255.
 
-## Game client
-Not included. The server uses the **`Saga10`** packet protocol (`<Version>` in
-SagaMap.xml; Saga6/9/9_2/9_Iris are also supported). It logs the client's version
-but does not check it. The repo doesn't name an exact client build or patch.
-Point a compatible client's server list or hosts file at 127.0.0.1:12200.
+The map server also logs 185 entries from `DB/ECOShop.xml` whose IDs start with `#`.
+
+## Troubleshooting
+- **Login says the account is blocked or banned:**
+  `docker compose exec sagaeco-db mysql -usaga -psaga_local_pw sagaeco -e "UPDATE login SET banned=0 WHERE username='test';"`
+- **Login refused right after starting:** the login server refuses logins until the map server has
+  registered. Wait for `Mapserver:... is requesting configuration` in the login log.
+- **Changed `sql/*.sql` but nothing happened:** those files only run on an empty database.
+  Run `docker compose down -v` to wipe it and start over.
+- **Changed `config/*.xml`:** run `docker compose restart sagaeco-login sagaeco-map`.
+- `loginHost` in SagaMap.xml must be an IP address, not a hostname.
+- **Behind a TLS-inspecting proxy only:** builds need `--network host`, proxy build args, and the
+  proxy's CA as the `extra_ca` build secret.
