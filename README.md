@@ -64,11 +64,55 @@ docker compose exec sagaeco-db mysql -usaga -psaga_local_pw sagaeco -e "SELECT n
   doesn't check it. The repo doesn't name an exact client build or patch.
 - Point the client at **127.0.0.1:12200**. How you set the server address depends
   on your client build.
-- The login server tells the client where the map server is, using `<Host>` in
-  `config/SagaMap.xml` (`127.0.0.1`). Leave it if the client runs on the same PC.
-  Otherwise set it to the server PC's LAN IP, and change the `127.0.0.1:` port
-  bindings in `docker-compose.yml`.
+- The login server tells the client where the map server is (`SAGA_PUBLIC_HOST`,
+  default `127.0.0.1`). Leave it if the client runs on the same PC; for other PCs see
+  [Playing online with friends](#playing-online-with-friends).
 - New characters start at map 30204000 (DEM: 30203003). Both are hosted.
+
+## Playing online with friends
+
+The server runs on one PC (the host). Friends run only the game client and connect to it.
+
+**1. Put everyone on a private network (recommended: Tailscale).**
+Install [Tailscale](https://tailscale.com) (free) on the host and on each friend's PC, sign in,
+and invite your friends to your tailnet (or share just the host machine with them). The host
+gets an address like `100.101.102.103`: on the host run `tailscale ip -4` to see it.
+ZeroTier or Radmin VPN work the same way. Without a VPN you'd have to forward TCP 12200 and
+12201 on your router to the host and give out your public IP. That exposes an old,
+unaudited server to the whole internet, so prefer the VPN.
+
+**2. Tell the server that address.** In the folder with `docker-compose.yml`:
+```powershell
+copy .env.example .env
+notepad .env
+```
+Set (using your own VPN IP):
+```
+SAGA_BIND=0.0.0.0
+SAGA_PUBLIC_HOST=100.101.102.103
+```
+then `docker compose up -d`. `SAGA_PUBLIC_HOST` must be an IP that **every** player can
+reach, the host included, so the host's own client also uses this address, not 127.0.0.1.
+On a home network (everyone on the same Wi-Fi) use the host's LAN IP (`ipconfig`) instead.
+
+**3. Allow the ports through the Windows firewall** (on the host, PowerShell as administrator):
+```powershell
+New-NetFirewallRule -DisplayName "SagaECO" -Direction Inbound -Protocol TCP -LocalPort 12200,12201 -Action Allow
+```
+
+**4. Make an account for each friend** (see [Adding accounts](#adding-accounts)). One account
+can only be logged in once at a time.
+
+**5. Secure the GM account.** `test`/`test` has full GM rights (`!kick`, `!raw` …). Change it
+before anyone else can reach the server:
+```powershell
+docker compose exec sagaeco-db mysql -usaga -psaga_local_pw sagaeco -e "UPDATE login SET password='NEW_PASSWORD', deletepass='NEW_PASSWORD' WHERE username='test';"
+```
+
+**6. Everyone connects** with the same Saga10 client pointed at `<SAGA_PUBLIC_HOST>:12200`.
+
+The host PC (and Docker Desktop) must stay on while people play. The server uses about
+1 GB of RAM. To go back to local-only, delete `.env` and run `docker compose up -d`.
 
 ## GM commands (account `test`, level 255)
 
@@ -91,7 +135,8 @@ Nothing creates accounts automatically. Insert them yourself (`gmlevel` 0 = norm
 docker compose exec sagaeco-db mysql -usaga -psaga_local_pw sagaeco -e \
   "INSERT INTO login (username,password,deletepass,gmlevel) VALUES ('alice','secret','secret',0);"
 ```
-Passwords are stored in plain text, which is fine for a private local server.
+Passwords are stored in plain text in the database (they aren't sent in clear over the network;
+the client sends a salted hash). Tell friends not to reuse a real password.
 The delete password is what the client asks for when you delete a character.
 
 ## What's in this kit
@@ -99,7 +144,8 @@ The delete password is what the client asks for when you delete a character.
 | Path | Purpose |
 |---|---|
 | `setup.ps1`, `setup.sh` | One-shot setup (see Quick start). |
-| `docker-compose.yml` | MySQL + login + map. Ports are bound to 127.0.0.1. Login/map have fixed IPs 172.28.0.10/.11. |
+| `docker-compose.yml` | MySQL + login + map. Ports are bound to 127.0.0.1 unless `.env` says otherwise. Login/map have fixed IPs 172.28.0.10/.11. |
+| `.env.example` | Settings for letting friends connect (copy to `.env`). |
 | `docker/Dockerfile` | Builds SagaLogin/SagaMap from source with Mono. Adds the NuGet restore that upstream lacks. |
 | `config/SagaLogin.xml`, `config/SagaMap.xml` | Upstream templates with the placeholders filled in. |
 | `sql/01-schema.sql` | MySQL schema (upstream ships none), derived from the server's data-access code. |
@@ -159,6 +205,13 @@ The map server also logs 185 entries from `DB/ECOShop.xml` whose IDs start with 
   registered. Wait for `Mapserver:... is requesting configuration` in the login log.
 - **Changed `sql/*.sql` but nothing happened:** those files only run on an empty database.
   Run `docker compose down -v` to wipe it and start over.
+- **"Already logged in" (result -5) after a crash or disconnect:** the login server still holds the
+  old session. Run `docker compose restart sagaeco-login sagaeco-map`.
+- **Friends can't connect, but it works on the host:** check that `.env` is set as in
+  [Playing online with friends](#playing-online-with-friends), the firewall rule exists, and the friend
+  can reach the host (`ping <host VPN IP>` / `Test-NetConnection <host VPN IP> -Port 12200`).
+  If login works but entering the world hangs, `SAGA_PUBLIC_HOST` is wrong (check with
+  `docker compose exec sagaeco-map grep Host Config/SagaMap.xml`).
 - **Changed `config/*.xml`:** run `docker compose restart sagaeco-login sagaeco-map`.
 - `loginHost` in SagaMap.xml must be an IP address, not a hostname.
 - **Behind a TLS-inspecting proxy only:** builds need `--network host`, proxy build args, and the

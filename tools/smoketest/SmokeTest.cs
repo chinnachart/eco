@@ -130,7 +130,7 @@ static class Program
             ls.Expect(40); // SSMG_CHAR_DATA
 
             byte slot = (byte)(dem ? 1 : 0);
-            string name = "GMTest" + DateTime.Now.ToString("HHmmss");
+            string name = (user.Length > 6 ? user.Substring(0, 6) : user) + DateTime.Now.ToString("HHmmss");
             // CSMG_CHAR_CREATE: slot, [len][name], race (EMIL=0, DEM=3), gender MALE=0, hairstyle 0, haircolor 50, face 0
             var nameBytes = Encoding.UTF8.GetBytes(name);
             ls.Send(160, Cat(new[] { slot, (byte)nameBytes.Length }, nameBytes, new byte[] { (byte)(dem ? 3 : 0), 0, 0, 50, 0 }));

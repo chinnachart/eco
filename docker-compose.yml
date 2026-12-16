@@ -1,4 +1,7 @@
-# Private local SagaECO: MySQL + login server (12200) + map server (12201).
+# SagaECO: MySQL + login server (12200) + map server (12201).
+# Settings come from .env (see .env.example). Defaults: only this PC can connect.
+#   SAGA_BIND         address the ports listen on (127.0.0.1 = this PC only, 0.0.0.0 = all networks)
+#   SAGA_PUBLIC_HOST  map server address handed to game clients; must be reachable by every player
 # Expects the SagaECO source checked out at ./SagaECO (see README.md).
 name: sagaeco
 services:
@@ -21,7 +24,7 @@ services:
     build: { context: ./SagaECO, dockerfile: ../docker/Dockerfile, target: login }
     image: sagaeco-login:local
     depends_on: { sagaeco-db: { condition: service_healthy } }
-    ports: ["127.0.0.1:12200:12200"]
+    ports: ["${SAGA_BIND:-127.0.0.1}:12200:12200"]
     networks:
       default:
         ipv4_address: 172.28.0.10   # SagaMap's loginHost must be a literal IP
@@ -36,12 +39,19 @@ services:
     build: { context: ./SagaECO, dockerfile: ../docker/Dockerfile, target: map }
     image: sagaeco-map:local
     depends_on: [sagaeco-login]
-    ports: ["127.0.0.1:12201:12201"]
+    ports: ["${SAGA_BIND:-127.0.0.1}:12201:12201"]
     networks:
       default:
         ipv4_address: 172.28.0.11   # fixed so tools/smoketest can reach it
     volumes:
-      - ./config/SagaMap.xml:/app/Config/SagaMap.xml:ro
+      - ./config/SagaMap.xml:/app/Config/SagaMap.template.xml:ro
+    environment:
+      SAGA_PUBLIC_HOST: ${SAGA_PUBLIC_HOST:-127.0.0.1}
+    # Writes SAGA_PUBLIC_HOST into <Host> (the address the login server gives clients), then starts.
+    entrypoint:
+      - sh
+      - -c
+      - sed "s#<Host>[^<]*</Host>#<Host>$$SAGA_PUBLIC_HOST</Host>#" Config/SagaMap.template.xml > Config/SagaMap.xml && exec mono --debug SagaMap.exe
       - ./logs/map:/app/Log
     stdin_open: true
     tty: true
