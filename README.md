@@ -14,10 +14,12 @@ Tested against upstream commit `ab51ddc` (2021-10-17).
 | `config/SagaLogin.xml`, `config/SagaMap.xml` | Upstream templates with the `DBHOST`/`PORT`/... placeholders filled in. |
 | `sql/01-schema.sql` | MySQL schema. Upstream has none; it was derived from the C# data-access code. |
 | `sql/02-test-account.sql` | Account `test` / `test`, GM level 255. |
+| `scripts/fix_item_csv.py` | Repairs the 20 malformed rows in upstream `DB/item.csv` (safe to re-run). |
 
 ## Run (Windows/macOS/Linux with Docker Desktop or Docker Engine)
 ```sh
 git clone https://github.com/tarathep/SagaECO.git SagaECO
+python3 scripts/fix_item_csv.py SagaECO/Configuration/DB/item.csv
 docker compose build
 docker compose up -d
 docker compose logs -f sagaeco-login sagaeco-map   # wait for "Accepting clients." in both
@@ -37,8 +39,21 @@ Stop: `docker compose down`. Wipe the DB as well: `docker compose down -v`.
   `SHA1(frontword + lower(login.password) + backword)` against what the client
   sends. Storing `MD5(password)` follows the usual ECO-client convention, but
   nothing in this repo confirms it: if `test`/`test` is rejected, try the plaintext password.
-- About 313 rows of upstream `DB/item.csv` fail to parse (malformed rows). They're
-  logged and skipped, and 33,162 items still load.
+- `DB/item.csv`: 313 rows failed to load upstream. `scripts/fix_item_csv.py` repairs
+  the 20 that are actually malformed:
+  - 13 have the name and type fused into one column (missing comma).
+  - 1 has no type column (set to `PARTS_BACK`, like its identical neighbours).
+  - 1 has a name split by a stray comma.
+  - 5 have the Excel error `#NAME?` as their name. The loader treats `#` as the start of a
+    comment, so it drops the rest of the row; these get the name `(unnamed)`.
+  
+  The other 293 are well-formed but can't be represented by this server code,
+  so they're left as-is and still logged:
+  - 281 use item types missing from `ItemType.cs` (EFFECT, ANOTHER_PIECE, SETPARTS_*, FF_*, ...).
+  - 12 have a hand-motion value of 256 or more, which doesn't fit the single byte the
+    Saga10 protocol sends.
+- `DB/ECOShop.xml`: the map server logs 185 entries whose IDs start with `#`
+  (apparently disabled shop entries). They're skipped. Not touched here.
 - Behind a TLS-intercepting proxy only: pass `--network host`, the proxy build args, and
   `--secret id=extra_ca,src=<ca.pem>` to `docker build`. Not needed on a normal PC.
 
