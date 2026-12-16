@@ -136,14 +136,15 @@ A VPS runs 24/7, so your own PC can be off. Friends anywhere connect through Tai
    Want a password you choose? Put `GM_PASSWORD=yourpassword ` before `sh` at the end of the line.
 5. **Invite your friends:** in the Tailscale admin console, invite each friend (free plan: you + 5),
    or share just the VPS machine with them. Each friend installs Tailscale and signs in.
-6. **Make their accounts** (on the VPS):
-   ```sh
-   cd /opt/sagaeco
-   ./add-account.sh somchai pass123
-   ```
+6. **Friends make their own accounts** on the sign-up website `http://100.x.y.z:8080`,
+   using the invite code the installer printed (Thai/English page; they can also change their
+   password there). You can still make accounts by hand on the VPS:
+   `cd /opt/sagaeco && ./add-account.sh somchai pass123`
 7. **Everyone points the game client at `100.x.y.z`, port 12200.**
 
-The game ports listen only on the Tailscale address, so people outside your Tailscale
+![Sign-up website](docs/signup-website.png)
+
+The game ports and the website listen only on the Tailscale address, so people outside your Tailscale
 network can't reach them. The server restarts by itself after the VPS reboots. To update the
 kit later, run the installer line again; it keeps the database.
 
@@ -184,6 +185,7 @@ The delete password is what the client asks for when you delete a character.
 | `setup.ps1`, `setup.sh` | One-shot setup (see Quick start). |
 | `docker-compose.yml` | MySQL + login + map. Ports are bound to 127.0.0.1 unless `.env` says otherwise. Login/map have fixed IPs 172.28.0.10/.11. |
 | `vps-install.sh` | One-command install on a Linux VPS (Docker, Tailscale, start on boot). |
+| `web/` | Sign-up / change-password website (port 8080, invite code from `.env`). |
 | `add-account.sh` | Create an account or change its password / GM level. |
 | `.env.example` | Settings for letting friends connect (copy to `.env`). |
 | `docker/Dockerfile` | Builds SagaLogin/SagaMap from source with Mono. Adds the NuGet restore that upstream lacks. |
