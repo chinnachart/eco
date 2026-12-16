@@ -86,10 +86,17 @@ printf 'SAGA_BIND=%s\nSAGA_PUBLIC_HOST=%s\nSAGA_INVITE_CODE=%s\n' "$IP" "$IP" "$
 say "Building and starting the server (first time: 5-15 minutes)"
 sh ./setup.sh
 
-if [ -z "$GM_PASSWORD" ]; then
-  GM_PASSWORD=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 12 || true)
+# Replace the default test/test GM password on the first install (or when GM_PASSWORD is given);
+# later re-runs keep whatever password `test` has.
+cur=$(docker compose exec -T sagaeco-db mysql -N -usaga -psaga_local_pw sagaeco \
+      -e "SELECT password FROM login WHERE username='test'" 2>/dev/null || true)
+if [ -n "$GM_PASSWORD" ] || [ "$cur" = test ]; then
+  [ -n "$GM_PASSWORD" ] || GM_PASSWORD=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 12 || true)
+  sh ./add-account.sh test "$GM_PASSWORD" 255 >/dev/null
+  GM_LINE="test / $GM_PASSWORD   (write this down)"
+else
+  GM_LINE="test / (unchanged; set a new one with: ./add-account.sh test <password> 255)"
 fi
-sh ./add-account.sh test "$GM_PASSWORD" 255 >/dev/null
 
 if [ -d /run/systemd/system ]; then
   say "Enabling start on boot"
@@ -122,7 +129,7 @@ cat <<DONE
  SagaECO is running.
    Server address for the game client: $IP  port 12200
    Sign-up website for friends:  http://$IP:8080   invite code: $INVITE_CODE
-   GM account:  test / $GM_PASSWORD   (write this down)
+   GM account:  $GM_LINE
  Add a friend by hand:  cd $SAGA_DIR && ./add-account.sh <name> <password>
  Logs:          cd $SAGA_DIR && docker compose logs -f sagaeco-map
  Update kit:    re-run this installer

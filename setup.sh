@@ -21,6 +21,10 @@ i=0; until docker compose logs sagaeco-login 2>&1 | grep -q 'requesting configur
 # test with a throwaway GM account, so this works whatever the `test` password is
 pw=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16 || true)
 sh ./add-account.sh smoketest "$pw" 255 >/dev/null
-sh tools/smoketest/run.sh smoketest "$pw" md5 '!level 1' || true
+# (retried: after a restart the servers can need another minute to accept logins)
+for try in 1 2 3 4 5 6; do
+  sh tools/smoketest/run.sh smoketest "$pw" md5 '!level 1' && break
+  [ $try = 6 ] || { echo "(not ready yet, retrying in 20 s)"; sleep 20; }
+done
 sh ./add-account.sh smoketest "$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16 || true)" 0 >/dev/null
 echo "Server is up on ports 12200 (login) and 12201 (map). GM account: test (password test unless you changed it)"
