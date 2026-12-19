@@ -35,7 +35,15 @@ re-run, and it refuses to touch a file whose code differs from what it expects.
    hair style or colour is outside a hard-coded list. GM accounts
    (gmlevel > 0) skip that check, so a client offering other colours can't lock
    out the GM test account. Normal accounts are unchanged.
+6. Whole-file overrides (overrides/ in this kit, copied over the same path in
+   SagaECO). Used where the fix rewrites most of a file:
+     SagaMap/.../Elementaler/AquaWave.cs - Aqua Wave / Tsunami (skill 3301)
+     showed two or three waves and didn't push monsters; now one wave that
+     carries enemies along. Details in the file's header comment.
+   Each override replaces only the upstream version it was written for
+   (checked by SHA-256 with LF line endings), so a changed upstream file is never silently lost.
 """
+import hashlib
 import pathlib
 import sys
 
@@ -108,9 +116,33 @@ PATCHES = [
 """),
 ]
 
+# (path in SagaECO and in overrides/, SHA-256 of the upstream file it replaces)
+OVERRIDES = [
+    ("SagaMap/Skill/SkillDefinations/Elementaler/AquaWave.cs",
+     "8caafc55daac1671511505552ea7061d8cde2d5aebd35accd266b19859c374ba"),
+]
+
+
+def apply_overrides(root):
+    kit = pathlib.Path(__file__).resolve().parent.parent / "overrides"
+    for rel, upstream_sha in OVERRIDES:
+        path = root / rel
+        new = (kit / rel).read_bytes().replace(b"\r\n", b"\n")
+        old = path.read_bytes()
+        crlf = b"\r\n" in old  # e.g. a Windows checkout with core.autocrlf
+        old = old.replace(b"\r\n", b"\n")
+        if old == new:
+            print(f"already applied: {rel}")
+            continue
+        if hashlib.sha256(old).hexdigest() != upstream_sha:
+            sys.exit(f"refusing to override {rel}: upstream file differs from the tested version")
+        path.write_bytes(new.replace(b"\n", b"\r\n") if crlf else new)
+        print(f"overridden: {rel}")
+
 
 def main(root):
     root = pathlib.Path(root)
+    apply_overrides(root)
     for rel, old, new in PATCHES:
         path = root / rel
         raw = path.read_bytes()
